@@ -1,6 +1,6 @@
 <?php
 /**
- * Plugin Name: Serseo MocnyOpal Hero
+ * Plugin Name: sklep2024
  * Description: Interfejs HERO: Selektor ton, przyciski zakupu.
  * Version: 2.0
  * Author: Serseo
@@ -101,4 +101,5 @@ add_action('template_redirect', function() {
             exit;
         }
     }
+
 });
