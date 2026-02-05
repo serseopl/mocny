@@ -4,6 +4,12 @@
  * Description: Interfejs HERO: Selektor ton, przyciski zakupu.
  * Version: 2.0
  * Author: Serseo
+ * 
+ * Security features:
+ * - WooCommerce activation check
+ * - Parameter validation with sane ranges
+ * - CSRF protection via nonces
+ * - Scoped JavaScript functions to avoid collisions
  */
 
 if ( ! defined( 'ABSPATH' ) ) exit;
@@ -17,31 +23,31 @@ add_shortcode( 'serseo_ilosc_ton', function() {
     ob_start(); ?>
     <div class="serseo-hero-wrapper">
         <div class="serseo-qty-selector">
-            <button type="button" class="qty-btn minus" onclick="changeTons(-1)">−</button>
+            <button type="button" class="qty-btn minus" onclick="serseo_changeTons(-1)">−</button>
             <div class="qty-display">
-                <span id="display_ton_val">1</span> <span id="display_ton_txt">TONA</span>
+                <span id="serseo_display_ton_val">1</span> <span id="serseo_display_ton_txt">TONA</span>
             </div>
-            <button type="button" class="qty-btn plus" onclick="changeTons(1)">+</button>
-            <input type="hidden" id="input_ton_val" value="1">
+            <button type="button" class="qty-btn plus" onclick="serseo_changeTons(1)">+</button>
+            <input type="hidden" id="serseo_input_ton_val" value="1">
         </div>
     </div>
     
     <script>
-    function changeTons(delta) {
-        let input = document.getElementById('input_ton_val');
+    function serseo_changeTons(delta) {
+        let input = document.getElementById('serseo_input_ton_val');
         let val = parseInt(input.value) + delta;
         if(val < 1) val = 1;
         if(val > 20) val = 20; // Limit górny (opcjonalnie)
         
         input.value = val;
-        document.getElementById('display_ton_val').innerText = val;
+        document.getElementById('serseo_display_ton_val').innerText = val;
         
         // Odmiana słowa TONA
         let label = 'TON';
         if(val === 1) label = 'TONA';
         else if(val >= 2 && val <= 4) label = 'TONY';
         
-        document.getElementById('display_ton_txt').innerText = label;
+        document.getElementById('serseo_display_ton_txt').innerText = label;
     }
     </script>
 
@@ -62,13 +68,15 @@ add_shortcode( 'serseo_ilosc_ton', function() {
 
 // 2. SHORTCODE: PRZYCISK "KUP TERAZ" (TONY)
 add_shortcode( 'serseo_kup_tony', function() {
+    // Generate nonce for CSRF protection
+    $nonce = wp_create_nonce('serseo_buy_action');
     ob_start(); ?>
-    <button onclick="buyTons()" class="serseo-btn-buy">KUP TERAZ</button>
+    <button onclick="serseo_buyTons()" class="serseo-btn-buy">KUP TERAZ</button>
     <script>
-    function buyTons() {
-        let qty = document.getElementById('input_ton_val').value;
-        // Przekierowanie do logiki buy_now
-        window.location.href = "<?php echo home_url('/?serseo_buy=1&pid='.SERSEO_ID_TONA.'&qty='); ?>" + qty;
+    function serseo_buyTons() {
+        let qty = document.getElementById('serseo_input_ton_val').value;
+        // Przekierowanie do logiki buy_now z nonce
+        window.location.href = "<?php echo home_url('/?serseo_buy=1&pid='.SERSEO_ID_TONA.'&_wpnonce='.$nonce.'&qty='); ?>" + qty;
     }
     </script>
     <style>
@@ -83,7 +91,9 @@ add_shortcode( 'serseo_kup_tony', function() {
 
 // 3. SHORTCODE: PRZYCISK "KUP 1 WOREK"
 add_shortcode( 'serseo_kup_worek', function() {
-    $url = home_url('/?serseo_buy=1&pid=' . SERSEO_ID_WOREK . '&qty=1');
+    // Generate nonce for CSRF protection
+    $nonce = wp_create_nonce('serseo_buy_action');
+    $url = home_url('/?serseo_buy=1&pid=' . SERSEO_ID_WOREK . '&qty=1&_wpnonce=' . $nonce);
     return '<a href="'.$url.'" class="serseo-link-test">Worek 25 kg na <u>test</u><br />przekonaj się o&nbsp;jakości<br /><strong>Zamów - 90 zł.</strong></a>
     <style>.serseo-link-test { display:block; text-align:center; margin-top:0px; color: #000; text-decoration: none; }</style>';
 });
@@ -91,15 +101,37 @@ add_shortcode( 'serseo_kup_worek', function() {
 // 4. LOGIKA PRZEKIEROWANIA (BEZ KOSZYKA)
 add_action('template_redirect', function() {
     if(isset($_GET['serseo_buy'])) {
-        $pid = intval($_GET['pid']);
-        $qty = intval($_GET['qty']);
-        
-        if($pid && $qty) {
-            WC()->cart->empty_cart();
-            WC()->cart->add_to_cart($pid, $qty);
-            wp_redirect(wc_get_checkout_url());
-            exit;
+        // Check if WooCommerce is active
+        if ( ! function_exists('WC') || ! WC() ) {
+            wp_die('WooCommerce is not active. Please install and activate WooCommerce.', 'WooCommerce Required', array('response' => 503));
+            return;
         }
+        
+        // Verify nonce for CSRF protection
+        if ( ! isset($_GET['_wpnonce']) || ! wp_verify_nonce($_GET['_wpnonce'], 'serseo_buy_action') ) {
+            wp_die('Security check failed. Please try again.', 'Security Error', array('response' => 403));
+            return;
+        }
+        
+        // Validate and sanitize parameters
+        $pid = isset($_GET['pid']) ? intval($_GET['pid']) : 0;
+        $qty = isset($_GET['qty']) ? intval($_GET['qty']) : 0;
+        
+        // Enforce sane ranges
+        if ($pid <= 0) {
+            wp_die('Invalid product ID.', 'Invalid Request', array('response' => 400));
+            return;
+        }
+        
+        if ($qty < 1 || $qty > 999) {
+            wp_die('Invalid quantity. Please choose between 1 and 999.', 'Invalid Request', array('response' => 400));
+            return;
+        }
+        
+        // Proceed with cart operations
+        WC()->cart->empty_cart();
+        WC()->cart->add_to_cart($pid, $qty);
+        wp_redirect(wc_get_checkout_url());
+        exit;
     }
-
 });
