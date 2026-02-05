@@ -55,7 +55,7 @@ Wyświetla interaktywny selektor z przyciskami +/- do wyboru ilości ton.
 - Przyciski `-` i `+` do zmiany ilości
 - Zakres: 1-20 ton
 - Automatyczna odmiana słowa "TONA" / "TONY" / "TON"
-- Zapisuje wartość w ukrytym polu `input_ton_val`
+- Zapisuje wartość w ukrytym polu `serseo_input_ton_val`
 
 **Przykład wyjścia:**
 ```
